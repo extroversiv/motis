@@ -3001,6 +3001,33 @@ paths:
             type: boolean
             default: true
 
+        - name: withOptionals
+          in: query
+          required: false
+          description: |
+            Optional. Comma-separated list of StopTime optional field names to include in the response,
+            e.g. `withOptionals=tripFrom,tripTo,...`. All other optional fields are omitted.
+            Only one of `withOptionals` and `withoutOptionals` may be provided.
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+
+        - name: withoutOptionals
+          in: query
+          required: false
+          description: |
+            Optional. Comma-separated list of StopTime optional field names to omit in the response,
+            e.g. `withoutOptionals=tripFrom,tripTo,...`.
+            Only optional fields can be omitted.
+            Only one of `withOptionals` and `withoutOptionals` may be provided.
+          schema:
+            type: array
+            items:
+              type: string
+          explode: false
+
       responses:
         '422':
           description: Unprocessable Entity
@@ -4634,8 +4661,6 @@ components:
         - mode
         - realTime
         - headsign
-        - tripFrom
-        - tripTo
         - agencyId
         - agencyName
         - agencyUrl
@@ -4669,10 +4694,10 @@ components:
             For non-transit legs, null
           type: string
         tripFrom:
-          description: first stop of this trip
+          description: first stop of this trip (omitted if listed in `withoutOptionals` or not listed in `withOptionals`)
           $ref: '#/components/schemas/Place'
         tripTo:
-          description: final stop of this trip
+          description: final stop of this trip (omitted if listed in `withoutOptionals` or not listed in `withOptionals`)
           $ref: '#/components/schemas/Place'
         agencyId:
           type: string
@@ -4683,16 +4708,20 @@ components:
         routeId:
           type: string
         routeUrl:
+          description: omitted if listed in `withoutOptionals` or not listed in `withOptionals`
           type: string
         directionId:
           type: string
         routeColor:
+          description: omitted if listed in `withoutOptionals` or not listed in `withOptionals`
           type: string
         routeTextColor:
+          description: omitted if listed in `withoutOptionals` or not listed in `withOptionals`
           type: string
         tripId:
           type: string
         routeType:
+          description: omitted if listed in `withoutOptionals` or not listed in `withOptionals`
           type: integer
         routeShortName:
           type: string
@@ -4707,7 +4736,7 @@ components:
           description: |
             Experimental. Expect unannounced breaking changes (without version bumps).
 
-            Stops on the trips before this stop. Returned only if `fetchStop` and `arriveBy` are `true`.
+            Stops on the trips before this stop. Returned only if `fetchStop` and `arriveBy` are `true`. Omitted if listed in `withoutOptionals` or not listed in `withOptionals`.
           items:
             $ref: "#/components/schemas/Place"
         nextStops:
@@ -4715,7 +4744,7 @@ components:
           description: |
             Experimental. Expect unannounced breaking changes (without version bumps).
 
-            Stops on the trips after this stop. Returned only if `fetchStop` is `true` and `arriveBy` is `false`.
+            Stops on the trips after this stop. Returned only if `fetchStop` is `true` and `arriveBy` is `false`. Omitted if listed in `withoutOptionals` or not listed in `withOptionals`.
           items:
             $ref: "#/components/schemas/Place"
         pickupDropoffType:
@@ -4732,6 +4761,8 @@ components:
             If set, this attribute indicates that this trip has been expanded
             beyond the feed end date (enabled by config flag `timetable.dataset.extend_calendar`)
             by looping active weekdays, e.g. from calendar.txt in GTFS.
+
+            Omitted if listed in `withoutOptionals` or not listed in `withOptionals`.
           type: string
           format: date-time
         bikesAllowed:

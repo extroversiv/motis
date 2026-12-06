@@ -26,6 +26,7 @@
 #include "motis/elevators/elevators.h"
 #include "motis/elevators/parse_fasta.h"
 #include "motis/endpoints/routing.h"
+#include "motis/endpoints/stop_time_fields.h"
 #include "motis/gbfs/update.h"
 #include "motis/import.h"
 
@@ -151,10 +152,10 @@ TEST(motis, stop_times) {
     auto const& ice = res.stopTimes_[0];
     EXPECT_EQ(api::ModeEnum::HIGHSPEED_RAIL, ice.mode_);
     EXPECT_EQ("20190501_00:35_test_ICE", ice.tripId_);
-    EXPECT_EQ("test_DA_10", ice.tripFrom_.stopId_);
-    EXPECT_EQ("DA-10-CODE", ice.tripFrom_.stopCode_);
-    EXPECT_FALSE(ice.tripTo_.stopCode_.has_value());
-    EXPECT_EQ("test_FFM_12", ice.tripTo_.stopId_);
+    EXPECT_EQ("test_DA_10", ice.tripFrom_->stopId_);
+    EXPECT_EQ("DA-10-CODE", ice.tripFrom_->stopCode_);
+    EXPECT_FALSE(ice.tripTo_->stopCode_.has_value());
+    EXPECT_EQ("test_FFM_12", ice.tripTo_->stopId_);
     EXPECT_EQ("ICE", ice.displayName_);
     EXPECT_EQ("FFM Hbf", ice.headsign_);
     EXPECT_EQ("test_ICE", ice.routeId_);
@@ -176,8 +177,8 @@ TEST(motis, stop_times) {
         api::ModeEnum::SUBWAY,
         sbahn.mode_);  // mode can't change with block_id so sticks from U4
     EXPECT_EQ("20190501_01:15_test_S3", sbahn.tripId_);
-    EXPECT_EQ("test_FFM_101", sbahn.tripFrom_.stopId_);
-    EXPECT_EQ("test_FFM_10", sbahn.tripTo_.stopId_);
+    EXPECT_EQ("test_FFM_101", sbahn.tripFrom_->stopId_);
+    EXPECT_EQ("test_FFM_10", sbahn.tripTo_->stopId_);
     EXPECT_EQ("S3", sbahn.displayName_);
     EXPECT_EQ("FFM Hbf", sbahn.headsign_);
     EXPECT_EQ("test_S3", sbahn.routeId_);
@@ -192,7 +193,7 @@ TEST(motis, stop_times) {
 
   {
     // same test with alerts off
-    auto const res2 = stop_times(
+    auto const res = stop_times(
         "/api/v5/stoptimes?stopId=test_FFM_10"
         "&time=2019-04-30T23:30:00.000Z"
         "&arriveBy=true"
@@ -200,10 +201,156 @@ TEST(motis, stop_times) {
         "&language=de"
         "&fetchStops=true"
         "&withAlerts=false");
-    EXPECT_EQ(3, res2.stopTimes_.size());
-    for (auto const& stopTime : res2.stopTimes_) {
+    EXPECT_EQ(3, res.stopTimes_.size());
+    for (auto const& stopTime : res.stopTimes_) {
       EXPECT_FALSE(stopTime.place_.alerts_.has_value());
     }
+  }
+
+  {
+    // allow/denylist tests: default, all optional fields are included
+    auto const res = stop_times(
+        "/api/v5/stoptimes?stopId=test_FFM_10"
+        "&time=2019-04-30T23:30:00.000Z"
+        "&arriveBy=true"
+        "&n=3"
+        "&language=de");
+    EXPECT_EQ(3, res.stopTimes_.size());
+    for (auto const& stopTime : res.stopTimes_) {
+      EXPECT_TRUE(stopTime.tripFrom_.has_value());
+      EXPECT_TRUE(stopTime.tripTo_.has_value());
+      EXPECT_TRUE(stopTime.routeType_.has_value());
+    }
+    auto const jv = json::value_from(res).as_object();
+    for (auto const& st : jv.at("stopTimes").as_array()) {
+      auto const& o = st.as_object();
+      EXPECT_TRUE(o.contains("tripFrom"));
+      EXPECT_TRUE(o.contains("tripTo"));
+      EXPECT_TRUE(o.contains("routeType"));
+    }
+  }
+
+  {
+    // allow/denylist tests: tripFrom/tripTo omitted via withoutOptionals
+    auto const res = stop_times(
+        "/api/v5/stoptimes?stopId=test_FFM_10"
+        "&time=2019-04-30T23:30:00.000Z"
+        "&arriveBy=true"
+        "&n=3"
+        "&language=de"
+        "&withoutOptionals=tripFrom,tripTo");
+    EXPECT_EQ(3, res.stopTimes_.size());
+    for (auto const& stopTime : res.stopTimes_) {
+      EXPECT_FALSE(stopTime.tripFrom_.has_value());
+      EXPECT_FALSE(stopTime.tripTo_.has_value());
+      EXPECT_TRUE(stopTime.routeType_.has_value());
+    }
+    auto const jv = json::value_from(res).as_object();
+    for (auto const& st : jv.at("stopTimes").as_array()) {
+      auto const& o = st.as_object();
+      EXPECT_FALSE(o.contains("tripFrom"));
+      EXPECT_FALSE(o.contains("tripTo"));
+      EXPECT_TRUE(o.contains("routeType"));
+    }
+  }
+
+  {
+    // allow/denylist tests: withOptionals includes only the listed optional
+    // fields
+    auto const res = stop_times(
+        "/api/v5/stoptimes?stopId=test_FFM_10"
+        "&time=2019-04-30T23:30:00.000Z"
+        "&arriveBy=true"
+        "&n=3"
+        "&language=de"
+        "&withOptionals=tripFrom,tripTo");
+    EXPECT_EQ(3, res.stopTimes_.size());
+    for (auto const& stopTime : res.stopTimes_) {
+      EXPECT_TRUE(stopTime.tripFrom_.has_value());
+      EXPECT_TRUE(stopTime.tripTo_.has_value());
+      EXPECT_FALSE(stopTime.routeType_.has_value());
+    }
+    auto const jv = json::value_from(res).as_object();
+    for (auto const& st : jv.at("stopTimes").as_array()) {
+      auto const& o = st.as_object();
+      EXPECT_TRUE(o.contains("tripFrom"));
+      EXPECT_TRUE(o.contains("tripTo"));
+      EXPECT_FALSE(o.contains("routeType"));
+    }
+  }
+
+  {
+    // allow/denylist tests: empty withOptionals counts as all optional fields
+    // are omitted
+    auto const res = stop_times(
+        "/api/v5/stoptimes?stopId=test_FFM_10"
+        "&time=2019-04-30T23:30:00.000Z"
+        "&arriveBy=true"
+        "&n=3"
+        "&language=de"
+        "&fetchStops=true"
+        "&withOptionals=");
+    EXPECT_EQ(3, res.stopTimes_.size());
+    for (auto const& stopTime : res.stopTimes_) {
+      EXPECT_FALSE(stopTime.tripFrom_.has_value());
+      EXPECT_FALSE(stopTime.tripTo_.has_value());
+      EXPECT_FALSE(stopTime.routeUrl_.has_value());
+      EXPECT_FALSE(stopTime.routeColor_.has_value());
+      EXPECT_FALSE(stopTime.routeTextColor_.has_value());
+      EXPECT_FALSE(stopTime.routeType_.has_value());
+      EXPECT_FALSE(stopTime.previousStops_.has_value());
+      EXPECT_FALSE(stopTime.nextStops_.has_value());
+      EXPECT_FALSE(stopTime.loopedCalendarSince_.has_value());
+    }
+    auto const jv = json::value_from(res).as_object();
+    for (auto const& st : jv.at("stopTimes").as_array()) {
+      auto const& o = st.as_object();
+      for (auto const f : ep::kOmittableStopTimeFields) {
+        EXPECT_FALSE(o.contains(f));
+      }
+      // required fields are still present
+      EXPECT_TRUE(o.contains("place"));
+      EXPECT_TRUE(o.contains("tripId"));
+      EXPECT_TRUE(o.contains("cancelled"));
+    }
+  }
+
+  {
+    // allow/denylist tests: unknown fields are rejected
+    EXPECT_THROW(stop_times("/api/v5/stoptimes?stopId=test_FFM_10"
+                            "&time=2019-04-30T23:30:00.000Z"
+                            "&withoutOptionals=foo"),
+                 net::bad_request_exception);
+  }
+
+  {
+    // allow/denylist tests: required fields cannot be omitted
+    EXPECT_THROW(stop_times("/api/v5/stoptimes?stopId=test_FFM_10"
+                            "&time=2019-04-30T23:30:00.000Z"
+                            "&withoutOptionals=cancelled"),
+                 net::bad_request_exception);
+  }
+
+  {
+    // allow/denylist tests: withOptionals validates field names as well
+    EXPECT_THROW(stop_times("/api/v5/stoptimes?stopId=test_FFM_10"
+                            "&time=2019-04-30T23:30:00.000Z"
+                            "&withOptionals=foo"),
+                 net::bad_request_exception);
+    EXPECT_THROW(stop_times("/api/v5/stoptimes?stopId=test_FFM_10"
+                            "&time=2019-04-30T23:30:00.000Z"
+                            "&withOptionals=cancelled"),
+                 net::bad_request_exception);
+  }
+
+  {
+    // allow/denylist tests: withOptionals and withoutOptionals are mutually
+    // exclusive
+    EXPECT_THROW(stop_times("/api/v5/stoptimes?stopId=test_FFM_10"
+                            "&time=2019-04-30T23:30:00.000Z"
+                            "&withOptionals=tripFrom"
+                            "&withoutOptionals=tripTo"),
+                 net::bad_request_exception);
   }
 
   {
@@ -366,7 +513,7 @@ TEST(motis, stop_times) {
     auto const& ice = res.stopTimes_[0];
     EXPECT_EQ("20190501_00:35_test_ICE", ice.tripId_);
     // No realtime:
-    EXPECT_EQ("test_FFM_10", ice.tripTo_.stopId_);
+    EXPECT_EQ("test_FFM_10", ice.tripTo_->stopId_);
     EXPECT_EQ(false, ice.realTime_);
     EXPECT_EQ("2019-04-30 22:45", format_time(ice.place_.arrival_.value()));
     EXPECT_EQ("2019-04-30 22:45",
@@ -514,8 +661,8 @@ TEST(motis, stop_times_reservation) {
     auto const& t1 = res.stopTimes_[0];
     EXPECT_EQ("20190501_08:00_test_T1", t1.tripId_);
     EXPECT_EQ(api::ReservationEnum::COMPULSORY, t1.reservation_);
-    EXPECT_EQ("test_A", t1.tripFrom_.stopId_);
-    EXPECT_EQ("test_B", t1.tripTo_.stopId_);  // T1's own destination
+    EXPECT_EQ("test_A", t1.tripFrom_->stopId_);
+    EXPECT_EQ("test_B", t1.tripTo_->stopId_);  // T1's own destination
     ASSERT_EQ(2, t1.nextStops_->size());
     EXPECT_EQ("test_B", (*t1.nextStops_)[0].stopId_);
     EXPECT_EQ("test_C", (*t1.nextStops_)[1].stopId_);  // reaches into T2's leg
@@ -538,8 +685,8 @@ TEST(motis, stop_times_reservation) {
     auto const& t2 = res.stopTimes_[0];
     EXPECT_EQ("20190501_08:10_test_T2", t2.tripId_);
     EXPECT_EQ(api::ReservationEnum::NONE, t2.reservation_);
-    EXPECT_EQ("test_B", t2.tripFrom_.stopId_);  // T2's own origin
-    EXPECT_EQ("test_C", t2.tripTo_.stopId_);
+    EXPECT_EQ("test_B", t2.tripFrom_->stopId_);  // T2's own origin
+    EXPECT_EQ("test_C", t2.tripTo_->stopId_);
     ASSERT_EQ(2, t2.previousStops_->size());
     EXPECT_EQ("test_A",
               (*t2.previousStops_)[0].stopId_);  // reaches into T1's leg

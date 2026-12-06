@@ -843,7 +843,7 @@ export const ReachableSchema = {
 export const StopTimeSchema = {
     description: 'departure or arrival event at a stop',
     type: 'object',
-    required: ['place', 'mode', 'realTime', 'headsign', 'tripFrom', 'tripTo', 'agencyId', 'agencyName', 'agencyUrl', 'tripId', 'routeId', 'directionId', 'routeShortName', 'routeLongName', 'tripShortName', 'displayName', 'pickupDropoffType', 'cancelled', 'tripCancelled', 'bikesAllowed', 'wheelchairAccessible', 'reservation', 'source'],
+    required: ['place', 'mode', 'realTime', 'headsign', 'agencyId', 'agencyName', 'agencyUrl', 'tripId', 'routeId', 'directionId', 'routeShortName', 'routeLongName', 'tripShortName', 'displayName', 'pickupDropoffType', 'cancelled', 'tripCancelled', 'bikesAllowed', 'wheelchairAccessible', 'reservation', 'source'],
     properties: {
         place: {
             '$ref': '#/components/schemas/Place',
@@ -864,11 +864,11 @@ For non-transit legs, null
             type: 'string'
         },
         tripFrom: {
-            description: 'first stop of this trip',
+            description: 'first stop of this trip (omitted if listed in `withoutOptionals` or not listed in `withOptionals`)',
             '$ref': '#/components/schemas/Place'
         },
         tripTo: {
-            description: 'final stop of this trip',
+            description: 'final stop of this trip (omitted if listed in `withoutOptionals` or not listed in `withOptionals`)',
             '$ref': '#/components/schemas/Place'
         },
         agencyId: {
@@ -884,21 +884,25 @@ For non-transit legs, null
             type: 'string'
         },
         routeUrl: {
+            description: 'omitted if listed in `withoutOptionals` or not listed in `withOptionals`',
             type: 'string'
         },
         directionId: {
             type: 'string'
         },
         routeColor: {
+            description: 'omitted if listed in `withoutOptionals` or not listed in `withOptionals`',
             type: 'string'
         },
         routeTextColor: {
+            description: 'omitted if listed in `withoutOptionals` or not listed in `withOptionals`',
             type: 'string'
         },
         tripId: {
             type: 'string'
         },
         routeType: {
+            description: 'omitted if listed in `withoutOptionals` or not listed in `withOptionals`',
             type: 'integer'
         },
         routeShortName: {
@@ -917,7 +921,7 @@ For non-transit legs, null
             type: 'array',
             description: `Experimental. Expect unannounced breaking changes (without version bumps).
 
-Stops on the trips before this stop. Returned only if \`fetchStop\` and \`arriveBy\` are \`true\`.
+Stops on the trips before this stop. Returned only if \`fetchStop\` and \`arriveBy\` are \`true\`. Omitted if listed in \`withoutOptionals\` or not listed in \`withOptionals\`.
 `,
             items: {
                 '$ref': '#/components/schemas/Place'
@@ -927,7 +931,7 @@ Stops on the trips before this stop. Returned only if \`fetchStop\` and \`arrive
             type: 'array',
             description: `Experimental. Expect unannounced breaking changes (without version bumps).
 
-Stops on the trips after this stop. Returned only if \`fetchStop\` is \`true\` and \`arriveBy\` is \`false\`.
+Stops on the trips after this stop. Returned only if \`fetchStop\` is \`true\` and \`arriveBy\` is \`false\`. Omitted if listed in \`withoutOptionals\` or not listed in \`withOptionals\`.
 `,
             items: {
                 '$ref': '#/components/schemas/Place'
@@ -949,6 +953,8 @@ Stops on the trips after this stop. Returned only if \`fetchStop\` is \`true\` a
             description: `If set, this attribute indicates that this trip has been expanded
 beyond the feed end date (enabled by config flag \`timetable.dataset.extend_calendar\`)
 by looping active weekdays, e.g. from calendar.txt in GTFS.
+
+Omitted if listed in \`withoutOptionals\` or not listed in \`withOptionals\`.
 `,
             type: 'string',
             format: 'date-time'

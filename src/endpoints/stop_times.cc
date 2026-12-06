@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string_view>
 
 #include "utl/concat.h"
 #include "utl/enumerate.h"
@@ -24,6 +25,7 @@
 #include "motis/adr_extend_tt.h"
 #include "motis/collect_locations.h"
 #include "motis/data.h"
+#include "motis/endpoints/stop_time_fields.h"
 #include "motis/journey_to_response.h"
 #include "motis/parse_location.h"
 #include "motis/place.h"
@@ -514,6 +516,41 @@ api::stoptimes_response stop_times::operator()(
   auto const is_arr = query.arriveBy_;
   auto const base_ev_type = is_arr ? n::event_type::kArr : n::event_type::kDep;
   auto const api_version = get_api_version(url);
+  utl::verify<net::bad_request_exception>(
+      !(query.withOptionals_.has_value() &&
+        query.withoutOptionals_.has_value()),
+      "only one of withOptionals and withoutOptionals may be provided");
+  auto const validate_optionals = [&](std::vector<std::string> const& fields,
+                                      std::string_view const param) {
+    for (auto const& f : fields) {
+      utl::verify<net::bad_request_exception>(
+          std::find(begin(kStopTimeFields), end(kStopTimeFields), f) !=
+              end(kStopTimeFields),
+          "unknown StopTime field in {}: \"{}\"", param, f);
+      utl::verify<net::bad_request_exception>(
+          std::find(begin(kOmittableStopTimeFields),
+                    end(kOmittableStopTimeFields),
+                    f) != end(kOmittableStopTimeFields),
+          "StopTime field \"{}\" is not optional and cannot be used in {}", f,
+          param);
+    }
+  };
+  if (query.withOptionals_.has_value()) {
+    validate_optionals(*query.withOptionals_, "withOptionals");
+  }
+  auto const without_optionals =
+      query.withoutOptionals_.value_or(std::vector<std::string>{});
+  if (query.withoutOptionals_.has_value()) {
+    validate_optionals(*query.withoutOptionals_, "withoutOptionals");
+  }
+  auto const omit_field = [&](std::string_view const f) {
+    if (query.withOptionals_.has_value()) {
+      auto const& w = *query.withOptionals_;
+      return std::find(begin(w), end(w), f) == end(w);
+    }
+    return std::find(begin(without_optionals), end(without_optionals), f) !=
+           end(without_optionals);
+  };
   auto const& lang = query.language_;
   auto const query_stop = query.stopId_.and_then(
       [&](std::string const& x) { return tags_.find_location(tt_, x); });
@@ -576,6 +613,9 @@ api::stoptimes_response stop_times::operator()(
             auto const other_stops = [&](n::event_type desired_event)
                 -> std::optional<std::vector<api::Place>> {
               if (desired_event != ev_type ||
+                  omit_field(desired_event == n::event_type::kArr
+                                 ? "previousStops"
+                                 : "nextStops") ||
                   !query.fetchStops_.value_or(false)) {
                 return std::nullopt;
               }
@@ -589,27 +629,44 @@ api::stoptimes_response stop_times::operator()(
                 .mode_ = to_mode(s.get_clasz(ev_type), api_version),
                 .realTime_ = s.has_rt_data(ev_type),
                 .headsign_ = std::string{s.direction(lang, ev_type)},
-                .tripFrom_ = bwd_compat_lvl_adjust(
-                    to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,
-                             s.get_first_trip_stop(ev_type)),
-                    api_version),
-                .tripTo_ = bwd_compat_lvl_adjust(
-                    to_place(&tt_, &tags_, w_, pl_, matches_, ae_, tz_, lang,
-                             s.get_last_trip_stop(ev_type)),
-                    api_version),
+                .tripFrom_ = omit_field("tripFrom")
+                                 ? std::nullopt
+                                 : std::optional{bwd_compat_lvl_adjust(
+                                       to_place(&tt_, &tags_, w_, pl_, matches_,
+                                                ae_, tz_, lang,
+                                                s.get_first_trip_stop(ev_type)),
+                                       api_version)},
+                .tripTo_ = omit_field("tripTo")
+                               ? std::nullopt
+                               : std::optional{bwd_compat_lvl_adjust(
+                                     to_place(&tt_, &tags_, w_, pl_, matches_,
+                                              ae_, tz_, lang,
+                                              s.get_last_trip_stop(ev_type)),
+                                     api_version)},
                 .agencyId_ =
                     std::string{tt_.strings_.try_get(agency.id_).value_or("?")},
                 .agencyName_ = std::string{tt_.translate(lang, agency.name_)},
                 .agencyUrl_ = std::string{tt_.translate(lang, agency.url_)},
                 .routeId_ = tags_.route_id(s, ev_type),
-                .routeUrl_ = std::string{s.route_url(ev_type, lang)},
+                .routeUrl_ = omit_field("routeUrl")
+                                 ? std::nullopt
+                                 : std::optional{std::string{
+                                       s.route_url(ev_type, lang)}},
                 .directionId_ = s.get_direction_id(ev_type) == 0 ? "0" : "1",
-                .routeColor_ = to_str(s.get_route_color(ev_type).color_),
+                .routeColor_ = omit_field("routeColor")
+                                   ? std::nullopt
+                                   : to_str(s.get_route_color(ev_type).color_),
                 .routeTextColor_ =
-                    to_str(s.get_route_color(ev_type).text_color_),
+                    omit_field("routeTextColor")
+                        ? std::nullopt
+                        : to_str(s.get_route_color(ev_type).text_color_),
                 .tripId_ = trip_id,
-                .routeType_ = s.route_type(ev_type).transform(
-                    [](n::route_type_t const x) { return to_idx(x); }),
+                .routeType_ = omit_field("routeType")
+                                  ? std::nullopt
+                                  : s.route_type(ev_type).transform(
+                                        [](n::route_type_t const x) {
+                                          return to_idx(x);
+                                        }),
                 .routeShortName_ =
                     std::string{api_version < 4
                                     ? s.display_name(ev_type, lang)
@@ -624,7 +681,9 @@ api::stoptimes_response stop_times::operator()(
                                    : api::PickupDropoffTypeEnum::NOT_ALLOWED,
                 .cancelled_ = stop_cancelled,
                 .tripCancelled_ = run_cancelled,
-                .loopedCalendarSince_ = s.looped_calendar_since(ev_type),
+                .loopedCalendarSince_ = omit_field("loopedCalendarSince")
+                                            ? std::nullopt
+                                            : s.looped_calendar_since(ev_type),
                 .bikesAllowed_ = s.is_flag_set(nigiri::kBikesAllowed, ev_type),
                 .wheelchairAccessible_ =
                     s.is_flag_set(nigiri::kWheelchairAccessible, ev_type)

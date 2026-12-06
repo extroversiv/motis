@@ -209,7 +209,10 @@ target_link_libraries(motis-test
     web-server
     ianatzdb-res
     address_formatting_res-res
+    yaml-cpp::yaml-cpp
     motis-generated)
+target_include_directories(motis-test SYSTEM PRIVATE
+    $<TARGET_PROPERTY:yaml-cpp,INTERFACE_INCLUDE_DIRECTORIES>)
 target_compile_options(motis-test PRIVATE ${motis-compile-options})
 
 # --- TILES ---
